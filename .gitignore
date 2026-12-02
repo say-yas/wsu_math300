@@ -227,3 +227,4 @@ Sep21/*.html
 *.fdb_latexmk
 *.fls
 Nov30_2dFFT/fft_2d_solutions.ipynb
+Dec2_Symbolic_regression/outputs/

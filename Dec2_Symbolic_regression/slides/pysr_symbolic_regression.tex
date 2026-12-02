@@ -1,0 +1,783 @@
+\documentclass[aspectratio=169]{beamer}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{tikz}
+\usepackage{xcolor}
+\usetikzlibrary{shapes,backgrounds,patterns}
+
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18, legend cell align=left}
+\usetikzlibrary{arrows.meta,decorations.pathreplacing,calc,positioning}
+\usepackage{booktabs}
+\usepackage{pifont}
+\usepgfplotslibrary{fillbetween}
+
+% royalblue isn't a base xcolor name, so define it first (this is the default accent)
+\definecolor{royalblue}{RGB}{65,105,225}
+
+% ============================================================
+%  ACCENT COLOR: change ONE line below to switch the theme
+%  Choose one of: royalblue , red , black
+% ============================================================
+\colorlet{accent}{royalblue}
+% \colorlet{accent}{red}
+% \colorlet{accent}{black}
+% ============================================================
+
+% colorblind-safe, high-contrast second color (Okabe-Ito vermillion)
+\definecolor{hl}{RGB}{213,94,0}
+
+\usetheme{default}
+\setbeamercolor{background canvas}{bg=white}
+\setbeamercolor{normal text}{fg=black}
+\setbeamercolor{structure}{fg=accent}
+\setbeamercolor{frametitle}{fg=accent,bg=white}
+\setbeamercolor{title}{fg=accent}
+\setbeamercolor{section in toc}{fg=black}
+\setbeamercolor{block title}{fg=black,bg=gray!10}
+\setbeamercolor{block body}{fg=black,bg=gray!5}
+\setbeamercolor{block title example}{fg=black,bg=green!10}
+\setbeamercolor{block body example}{fg=black,bg=green!5}
+\setbeamercolor{block title alerted}{fg=black,bg=red!10}
+\setbeamercolor{block body alerted}{fg=black,bg=red!5}
+
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{
+    \hfill\makebox[5pt]{%
+        \scriptsize\insertframenumber}
+    \hspace*{2em}
+    \vspace{0.5cm}
+}
+
+\newcommand{\cbox}[2]{\colorbox{#1}{\ensuremath{\displaystyle #2}}}
+
+\pgfplotsset{
+  miniplot/.style={
+    width=4.0cm, height=3.0cm,
+    axis lines=middle, xtick=\empty, ytick=\empty,
+    samples=120, thick, clip=true
+  }
+}
+
+\definecolor{gr}{RGB}{0,158,115}
+
+
+% ---------- expression-tree styles ----------
+\tikzset{
+  op/.style={circle, draw=accent, fill=accent!12, thick, minimum size=6.5mm, inner sep=0pt, font=\small},
+  leaf/.style={rectangle, rounded corners=2pt, draw=gr!70!black, fill=gr!15, thick, minimum height=5.5mm, minimum width=5.5mm, inner sep=1.5pt, font=\small},
+  new/.style={draw=hl, fill=hl!20, very thick},
+  tree/.style={level distance=9mm, edge from parent/.style={draw, thick, gray!70},
+               level 1/.style={sibling distance=15mm}, level 2/.style={sibling distance=8mm}},
+  stree/.style={tree, level 1/.style={sibling distance=16mm}, level 2/.style={sibling distance=7.5mm},
+                level distance=8mm, scale=0.85, transform shape},
+  box/.style={draw=gray!60, rounded corners=3pt, thick, fill=white, align=center, font=\footnotesize, inner sep=4pt},
+  arr/.style={-{Stealth[length=2.5mm]}, very thick, gray!70}
+}
+
+\title{Symbolic Regression with PySR}
+\subtitle{Discovering formulas from data by evolution}
+\author{Sharareh Sayyad}
+\institute{Washington State University}
+\date{\today}
+
+\begin{document}
+\frame{\titlepage}
+
+% ------------------------------------------------------------
+\begin{frame}{Kepler's data}
+\begin{columns}[c]
+\begin{column}{0.38\textwidth}
+\centering
+\small
+\begin{tabular}{lrr}
+\toprule
+planet & $a$ (AU) & $T$ (yr) \\
+\midrule
+Mercury & 0.387 & 0.241 \\
+Venus   & 0.723 & 0.615 \\
+Earth   & 1.000 & 1.000 \\
+Mars    & 1.524 & 1.881 \\
+Jupiter & 5.203 & 11.86 \\
+Saturn  & 9.537 & 29.46 \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.6em}
+\footnotesize
+$a$: distance to the Sun (Earth $= 1$)\\
+$T$: time for one orbit, in years
+\end{column}
+\begin{column}{0.58\textwidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=7.2cm, height=5.6cm, axis lines=left, xmin=0, xmax=10.5, ymin=0, ymax=33,
+  xlabel={distance $a$}, ylabel={orbit time $T$}, thick, ticklabel style={font=\footnotesize},
+  label style={font=\footnotesize}]
+\addplot[only marks, mark=*, mark size=2.2pt, accent] coordinates {(0.387,0.241) (0.723,0.615) (1.000,1.000) (1.524,1.881) (5.203,11.86) (9.537,29.46)};
+\node[font=\scriptsize, anchor=west] at (axis cs:5.4,11.0) {Jupiter};
+\node[font=\scriptsize, anchor=east] at (axis cs:9.3,30) {Saturn};
+\node[font=\small, hl] at (axis cs:4.0,24) {what is the rule?};
+\end{axis}
+\end{tikzpicture}
+\end{column}
+\end{columns}
+
+\vspace{0.4em}
+\centering
+\small
+farther planets take longer, but \emph{how much} longer?
+\end{frame}
+
+% ------------------------------------------------------------
+\begin{frame}{Finding the law}
+\begin{columns}[c]
+\begin{column}{0.52\textwidth}
+\centering
+\begin{tikzpicture}
+\begin{loglogaxis}[width=7.0cm, height=5.6cm, xmin=0.25, xmax=15, ymin=0.15, ymax=60,
+  xlabel={distance $a$ (log scale)}, ylabel={orbit time $T$ (log scale)}, thick,
+  ticklabel style={font=\footnotesize}, label style={font=\footnotesize}]
+\addplot[gr!70!black, very thick, domain=0.25:15, samples=2] {x^1.5};
+\addplot[only marks, mark=*, mark size=2.2pt, accent] coordinates {(0.387,0.241) (0.723,0.615) (1.000,1.000) (1.524,1.881) (5.203,11.86) (9.537,29.46)};
+\end{loglogaxis}
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.44\textwidth}
+\small
+on a log--log plot the points lie on a \textbf{straight line}
+\[ \ln T = \tfrac32 \ln a \quad\Longrightarrow\quad T = a^{3/2} \]
+\small
+Kepler needed about 10 years of hand calculations to see this
+\end{column}
+\end{columns}
+
+\vspace{0.6em}
+\centering
+\cbox{accent!12}{\text{a law = a short formula that explains all the data}}
+\end{frame}
+
+% ------------------------------------------------------------
+\begin{frame}{What a law gives you}
+\begin{columns}[c]
+\begin{column}{0.54\textwidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=7.4cm, height=5.6cm, axis lines=left, xmin=0, xmax=32, ymin=0, ymax=180,
+  xlabel={distance $a$}, ylabel={orbit time $T$}, thick, ticklabel style={font=\footnotesize},
+  label style={font=\footnotesize}, legend style={font=\scriptsize, draw=none, at={(0.03,0.97)}, anchor=north west}]
+\addplot[gr!70!black, very thick, domain=0:31, samples=80] {x^1.5};
+\addlegendentry{$T = a^{3/2}$}
+\addplot[only marks, mark=*, mark size=2.2pt, accent] coordinates {(0.387,0.241) (0.723,0.615) (1.000,1.000) (1.524,1.881) (5.203,11.86) (9.537,29.46)};
+\addlegendentry{data Kepler had}
+\addplot[only marks, mark=*, mark size=2.6pt, hl] coordinates {(19.19,84.01) (30.07,164.8)};
+\addlegendentry{found later}
+\node[font=\scriptsize, anchor=north west] at (axis cs:19.6,82) {Uranus (1781)};
+\node[font=\scriptsize, anchor=east] at (axis cs:29.5,166) {Neptune (1846)};
+\end{axis}
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.42\textwidth}
+\small
+Uranus: $a = 19.19$\\[2pt]
+\quad law: $19.19^{3/2} = 84.1$ years\\[2pt]
+\quad measured: $84.0$ years\\[10pt]
+a law\\[2pt]
+\textcolor{gr}{\ding{51}} \textbf{predicts}, also far outside the data\\[2pt]
+\textcolor{gr}{\ding{51}} is short and \textbf{readable}\\[2pt]
+\textcolor{gr}{\ding{51}} leads to deeper ideas (Newton's gravity)
+\end{column}
+\end{columns}
+
+\vspace{0.6em}
+\centering
+\cbox{hl!12}{\text{Symbolic regression: let the computer search for such laws}}
+\end{frame}
+
+% ------------------------------------------------------------
+\begin{frame}{Interpolate, fit, or discover?}
+\centering
+\pgfplotsset{tri/.style={width=5.4cm, height=4.4cm, axis lines=middle, xmin=-3.3, xmax=3.3, ymin=0, ymax=7.5,
+  xtick=\empty, ytick=\empty, thick, clip=true, title style={font=\small, text height=1.8ex, text depth=0.5ex}}}
+\begin{tikzpicture}
+\begin{axis}[tri, title={interpolate}, name=A]
+\addplot[hl, very thick] coordinates {(-3.000,6.129) (-2.975,10.000) (-2.950,10.000) (-2.925,10.000) (-2.900,10.000) (-2.875,10.000) (-2.850,10.000) (-2.825,10.000) (-2.800,10.000) (-2.775,10.000) (-2.750,10.000) (-2.725,8.917) (-2.700,7.896) (-2.675,6.967) (-2.650,6.141) (-2.625,5.426) (-2.600,4.819) (-2.575,4.318) (-2.550,3.913) (-2.525,3.596) (-2.500,3.356) (-2.475,3.182) (-2.450,3.061) (-2.425,2.984) (-2.400,2.940) (-2.375,2.921) (-2.350,2.917) (-2.325,2.922) (-2.300,2.931) (-2.275,2.938) (-2.250,2.939) (-2.225,2.933) (-2.200,2.916) (-2.175,2.889) (-2.150,2.851) (-2.125,2.801) (-2.100,2.742) (-2.075,2.674) (-2.050,2.598) (-2.025,2.517) (-2.000,2.432) (-1.975,2.345) (-1.950,2.258) (-1.925,2.172) (-1.900,2.089) (-1.875,2.011) (-1.850,1.939) (-1.825,1.875) (-1.800,1.818) (-1.775,1.769) (-1.750,1.730) (-1.725,1.700) (-1.700,1.680) (-1.675,1.668) (-1.650,1.666) (-1.625,1.671) (-1.600,1.684) (-1.575,1.705) (-1.550,1.731) (-1.525,1.762) (-1.500,1.797) (-1.475,1.835) (-1.450,1.876) (-1.425,1.917) (-1.400,1.959) (-1.375,2.000) (-1.350,2.039) (-1.325,2.076) (-1.300,2.110) (-1.275,2.140) (-1.250,2.166) (-1.225,2.188) (-1.200,2.205) (-1.175,2.216) (-1.150,2.223) (-1.125,2.225) (-1.100,2.222) (-1.075,2.214) (-1.050,2.201) (-1.025,2.185) (-1.000,2.165) (-0.975,2.142) (-0.950,2.116) (-0.925,2.088) (-0.900,2.058) (-0.875,2.027) (-0.850,1.996) (-0.825,1.965) (-0.800,1.935) (-0.775,1.906) (-0.750,1.878) (-0.725,1.853) (-0.700,1.830) (-0.675,1.810) (-0.650,1.793) (-0.625,1.779) (-0.600,1.769) (-0.575,1.763) (-0.550,1.760) (-0.525,1.761) (-0.500,1.765) (-0.475,1.773) (-0.450,1.784) (-0.425,1.799) (-0.400,1.816) (-0.375,1.835) (-0.350,1.857) (-0.325,1.880) (-0.300,1.905) (-0.275,1.931) (-0.250,1.957) (-0.225,1.984) (-0.200,2.010) (-0.175,2.036) (-0.150,2.061) (-0.125,2.085) (-0.100,2.107) (-0.075,2.127) (-0.050,2.145) (-0.025,2.161) (0.000,2.174) (0.025,2.185) (0.050,2.193) (0.075,2.199) (0.100,2.202) (0.125,2.202) (0.150,2.200) (0.175,2.196) (0.200,2.189) (0.225,2.180) (0.250,2.170) (0.275,2.158) (0.300,2.144) (0.325,2.130) (0.350,2.115) (0.375,2.100) (0.400,2.084) (0.425,2.069) (0.450,2.054) (0.475,2.040) (0.500,2.026) (0.525,2.014) (0.550,2.002) (0.575,1.992) (0.600,1.983) (0.625,1.975) (0.650,1.969) (0.675,1.965) (0.700,1.961) (0.725,1.959) (0.750,1.957) (0.775,1.957) (0.800,1.957) (0.825,1.958) (0.850,1.959) (0.875,1.960) (0.900,1.961) (0.925,1.962) (0.950,1.961) (0.975,1.960) (1.000,1.959) (1.025,1.956) (1.050,1.951) (1.075,1.946) (1.100,1.939) (1.125,1.931) (1.150,1.922) (1.175,1.912) (1.200,1.902) (1.225,1.891) (1.250,1.880) (1.275,1.869) (1.300,1.859) (1.325,1.851) (1.350,1.844) (1.375,1.840) (1.400,1.839) (1.425,1.841) (1.450,1.848) (1.475,1.859) (1.500,1.875) (1.525,1.897) (1.550,1.924) (1.575,1.957) (1.600,1.996) (1.625,2.042) (1.650,2.092) (1.675,2.148) (1.700,2.209) (1.725,2.273) (1.750,2.341) (1.775,2.410) (1.800,2.479) (1.825,2.547) (1.850,2.612) (1.875,2.672) (1.900,2.725) (1.925,2.769) (1.950,2.802) (1.975,2.823) (2.000,2.828) (2.025,2.818) (2.050,2.789) (2.075,2.742) (2.100,2.676) (2.125,2.590) (2.150,2.486) (2.175,2.365) (2.200,2.231) (2.225,2.086) (2.250,1.936) (2.275,1.786) (2.300,1.645) (2.325,1.521) (2.350,1.425) (2.375,1.368) (2.400,1.363) (2.425,1.426) (2.450,1.570) (2.475,1.813) (2.500,2.170) (2.525,2.658) (2.550,3.291) (2.575,4.082) (2.600,5.042) (2.625,6.177) (2.650,7.486) (2.675,8.962) (2.700,10.000) (2.725,10.000) (2.750,10.000) (2.775,10.000) (2.800,10.000) (2.825,10.000) (2.850,10.000) (2.875,10.000) (2.900,10.000) (2.925,10.000) (2.950,10.000) (2.975,10.000) (3.000,5.880)};
+\addplot[only marks, mark=*, mark size=1.4pt, black] coordinates {(-3.00,6.13) (-2.57,4.25) (-2.14,2.84) (-1.71,1.69) (-1.29,2.13) (-0.86,2.01) (-0.43,1.80) (0.00,2.17) (0.43,2.07) (0.86,1.96) (1.29,1.86) (1.71,2.25) (2.14,2.52) (2.57,3.96) (3.00,5.88)};
+\end{axis}
+\begin{axis}[tri, title={fit a line $y = a + bx$}, at={(A.east)}, anchor=west, xshift=0.5cm, name=B]
+\addplot[hl, very thick, domain=-3:3] {2.90-0.029*x};
+\addplot[only marks, mark=*, mark size=1.4pt, black] coordinates {(-3.00,6.13) (-2.57,4.25) (-2.14,2.84) (-1.71,1.69) (-1.29,2.13) (-0.86,2.01) (-0.43,1.80) (0.00,2.17) (0.43,2.07) (0.86,1.96) (1.29,1.86) (1.71,2.25) (2.14,2.52) (2.57,3.96) (3.00,5.88)};
+\end{axis}
+\begin{axis}[tri, title={discover}, at={(B.east)}, anchor=west, xshift=0.5cm]
+\addplot[gr!70!black, very thick, domain=-3:3, samples=80] {x^2+2.5*cos(deg(x))-0.5};
+\addplot[only marks, mark=*, mark size=1.4pt, black] coordinates {(-3.00,6.13) (-2.57,4.25) (-2.14,2.84) (-1.71,1.69) (-1.29,2.13) (-0.86,2.01) (-0.43,1.80) (0.00,2.17) (0.43,2.07) (0.86,1.96) (1.29,1.86) (1.71,2.25) (2.14,2.52) (2.57,3.96) (3.00,5.88)};
+\end{axis}
+\end{tikzpicture}
+
+\vspace{0.3em}
+\footnotesize
+\begin{columns}[T]
+\begin{column}{0.31\textwidth}\centering
+through every point,\\ noise too
+\end{column}
+\begin{column}{0.31\textwidth}\centering
+you guessed the form:\\ wrong guess
+\end{column}
+\begin{column}{0.31\textwidth}\centering
+the computer finds\\ form \emph{and} numbers
+\end{column}
+\end{columns}
+
+\vspace{0.8em}
+\cbox{accent!12}{\text{too many formulas to try them all \ $\Rightarrow$ \ search cleverly}}
+\end{frame}
+
+% ------------------------------------------------------------
+\begin{frame}{Graphs}
+\begin{columns}[c]
+\begin{column}{0.48\textwidth}
+\centering
+\begin{tikzpicture}[scale=1.3, every node/.style={circle, draw=accent, fill=accent!12, thick, minimum size=6mm}]
+\node (a) at (0,1.6) {}; \node (b) at (1.4,1.9) {}; \node (c) at (2.0,0.7) {};
+\node (d) at (0.8,0) {}; \node (e) at (-0.4,0.5) {};
+\draw[thick, gray!70] (a)--(b)--(c)--(d)--(e)--(a) (a)--(d) (b)--(d);
+\node[draw=none, fill=none, font=\footnotesize, hl] at (-0.9,1.8) {node};
+\draw[hl, -{Stealth}, thick] (-0.65,1.75) -- (a);
+\node[draw=none, fill=none, font=\footnotesize, hl] at (2.3,1.6) {edge};
+\draw[hl, -{Stealth}, thick] (2.1,1.55) -- (1.7,1.3);
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.48\textwidth}
+\small
+a \textbf{graph}: dots (\textbf{nodes}) joined by lines (\textbf{edges})\\[10pt]
+\footnotesize
+friends in a network\\[2pt]
+cities and roads\\[2pt]
+atoms and bonds in a molecule
+\end{column}
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------
+\begin{frame}{Trees}
+\centering
+\newcommand{\realtree}{%
+  \draw[brown!60!black, line width=5pt, line cap=round] (0,0) -- (0,1.0);
+  \draw[brown!60!black, line width=3pt, line cap=round] (0,1.0) -- (-0.75,1.7) (0,1.0) -- (0.8,1.75);
+  \draw[brown!60!black, line width=1.8pt, line cap=round] (-0.75,1.7) -- (-1.15,2.35) (-0.75,1.7) -- (-0.4,2.45)
+     (0.8,1.75) -- (0.5,2.5) (0.8,1.75) -- (1.2,2.35);
+  \foreach \p in {(-1.15,2.35),(-0.4,2.45),(0.5,2.5),(1.2,2.35)}
+    \fill[gr!70, opacity=0.85] \p circle[radius=0.3];
+}
+\begin{tikzpicture}
+% real tree
+\begin{scope}[shift={(0,0)}]
+\draw[brown!40, thick] (-1.6,0) -- (1.6,0);
+\realtree
+\node[font=\footnotesize] at (0,-0.5) {a real tree};
+\end{scope}
+\draw[arr] (2.0,1.3) -- node[above, font=\scriptsize, black]{turn it} node[below, font=\scriptsize, black]{upside down} (3.4,1.3);
+% upside down
+\begin{scope}[shift={(5.4,2.7)}, yscale=-1]
+\realtree
+\end{scope}
+\node[font=\scriptsize, hl, anchor=west] at (5.6,2.7) {root};
+\node[font=\scriptsize, gr!60!black] at (5.4,-0.25) {leaves};
+\draw[arr] (7.3,1.3) -- node[above, font=\scriptsize, black]{draw as} node[below, font=\scriptsize, black]{a graph} (8.7,1.3);
+% graph tree
+\begin{scope}[shift={(10.8,2.7)}, level distance=11mm, level 1/.style={sibling distance=16mm}, level 2/.style={sibling distance=8mm},
+  edge from parent/.style={draw, thick, gray!70},
+  every node/.style={circle, draw=accent, fill=accent!12, thick, minimum size=5.5mm}]
+\node[fill=hl!40, draw=hl] {} child{node{} child{node[draw=gr!70!black, fill=gr!30]{}} child{node[draw=gr!70!black, fill=gr!30]{}}}
+  child{node{} child{node[draw=gr!70!black, fill=gr!30]{}} child{node[draw=gr!70!black, fill=gr!30]{}}};
+\end{scope}
+\node[font=\scriptsize, hl, anchor=west] at (11.2,2.7) {root};
+\node[font=\scriptsize, gr!60!black] at (10.8,-0.25) {leaves};
+\end{tikzpicture}
+
+\vspace{1.0em}
+\small
+a \textbf{tree} is a graph with \textbf{no loops}: one \textcolor{hl}{\textbf{root}} on top, branches go down, \textcolor{gr!60!black}{\textbf{leaves}} at the bottom
+\end{frame}
+
+% ------------------------------------------------------------
+\begin{frame}{A formula is a tree}
+\begin{columns}[c]
+\begin{column}{0.48\textwidth}
+\centering
+\begin{tikzpicture}[tree]
+\node[op]{$+$}
+  child{node[op]{$\times$}
+    child{node[leaf]{$2.5$}}
+    child{node[op]{$\cos$} child{node[leaf]{$x$}}}}
+  child{node[op]{$\times$}
+    child{node[leaf]{$x$}}
+    child{node[leaf]{$y$}}};
+\end{tikzpicture}
+
+\vspace{0.4em}
+$f(x,y) = 2.5\cos(x) + x\,y$
+\end{column}
+\begin{column}{0.50\textwidth}
+\small
+\tikz\node[op, minimum size=5mm]{}; \ \textbf{operators} (inside)\\[2pt]
+\footnotesize \quad binary: $+\ -\ \times\ \div$ \ (2 children)\\
+\quad unary: $\cos\ \exp\ \sqrt{\ }$ \ (1 child)\\[6pt]
+\small
+\tikz\node[leaf, minimum size=4mm]{}; \ \textbf{leaves}\\[2pt]
+\footnotesize \quad variables $x, y$ \ and constants $2.5$\\[8pt]
+
+\small
+evaluate from the leaves up to the root\\[8pt]
+\cbox{accent!12}{\text{complexity } C = \text{number of nodes} = 8}
+\end{column}
+\end{columns}
+\end{frame}
+% ------------------------------------------------------------
+\begin{frame}{Building blocks in, formula out}
+\centering
+\begin{tikzpicture}
+\node[box, minimum width=3.4cm, align=left] (in) at (0,0) {%
+  \textbf{binary operators}\\ \quad $+\ \ -\ \ \times\ \ \div$\\[3pt]
+  \textbf{unary operators}\\ \quad $\cos\ \ \exp\ \ \sqrt{\ }$\\[3pt]
+  \textbf{variables, numbers}\\ \quad $x,\ y,\ 2.5$};
+\node[box, fill=accent!12, minimum height=1.2cm, minimum width=2.4cm, font=\small] (s) at (4.6,0) {search};
+\node[box, fill=gr!15, minimum width=3.0cm, font=\small] (out) at (9.0,0) {$y = x^2 + 2.5\cos x$};
+\draw[arr] (in) -- (s);
+\draw[arr] (s) -- (out);
+\node[font=\scriptsize, gray] at (0,-1.75) {you choose};
+\node[font=\scriptsize, gray] at (9.0,-0.8) {we get a formula};
+\end{tikzpicture}
+
+\vspace{1.0em}
+\begin{columns}[c]
+\begin{column}{0.40\textwidth}
+\small
+stick blocks together at random and you already have formulas:
+\end{column}
+\begin{column}{0.56\textwidth}
+\centering
+\begin{tikzpicture}[stree, scale=0.85]
+\node[op] at (0,0) {$+$} child{node[leaf]{$x$}} child{node[leaf]{$1.3$}};
+\node[op] at (2.4,0) {$\cos$} child{node[op]{$\times$} child{node[leaf]{$x$}} child{node[leaf]{$y$}}};
+\node[op] at (4.8,0) {$-$} child{node[op]{$\exp$} child{node[leaf]{$x$}}} child{node[leaf]{$y$}};
+\node at (6.5,-0.7) {$\dots$};
+\end{tikzpicture}
+\end{column}
+\end{columns}
+
+\vspace{0.6em}
+\cbox{hl!12}{\text{most random formulas are bad, but some are a little less bad}}
+\end{frame}
+
+% ------------------------------------------------------------
+\begin{frame}{A population of formulas}
+\begin{columns}[c]
+\begin{column}{0.48\textwidth}
+\centering
+\begin{tikzpicture}
+\draw[gray!60, rounded corners=6pt, thick, fill=gray!5] (-0.3,-0.35) rectangle (5.4,4.15);
+\foreach \f/\l/\y in {{$x\cdot x$}/1.6/3.6, {$1.15\,y + 0.86$}/2.4/3.1, {$\cos(\cos x)$}/3.4/2.6, {$x\cdot x + 2.4\cos x$}/0.5/2.1, {$x^{y}$}/3.0/1.6, {$\exp(x - y)$}/3.7/1.1, {$x\,y^3$}/2.8/0.6, {$\dots$}/0/0.1}{
+  \node[anchor=west, font=\footnotesize] at (0,\y) {\f};
+  \fill[hl!60] (3.0,\y-0.12) rectangle ++(0.5*\l,0.24);
+}
+\node[font=\scriptsize, hl] at (3.9,4.4) {error (shorter bar = better)};
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.48\textwidth}
+\small
+make many random formulas: this group is the \textbf{population}\\[8pt]
+for each one, measure the \textbf{error}: how far it is from the data\\[2pt]
+\footnotesize (also called the \textbf{loss}; small = good)\\[8pt]
+\small
+now the question is:\\[2pt]
+how do we make the population \textbf{better}?
+\end{column}
+\end{columns}
+
+\vspace{0.8em}
+\centering
+\cbox{accent!12}{\text{loss = error of a formula on the data}}
+\end{frame}
+
+% ------------------------------------------------------------
+\begin{frame}{Evolution of formulas}
+\begin{columns}[c]
+\begin{column}{0.66\textwidth}
+\centering
+\begin{tikzpicture}
+\node[box, minimum width=1.9cm] (pop) at (0,0) {\textbf{population}\\[2pt] $x^x$\\ $1.15y+0.86$\\ $xy^3$\\ $\dots$};
+\node[box] (sel) at (2.9,1.55) {pick the fittest\\ of a random few};
+\node[box, minimum width=2.6cm] (m) at (6.4,2.3) {mutation};
+\node[box, minimum width=2.6cm] (c) at (6.4,1.55) {crossover};
+\node[box, minimum width=2.6cm] (s) at (6.4,0.8) {simplify};
+\node[box, minimum width=2.6cm] (o) at (6.4,0.05) {optimize constants};
+\node[box] (rep) at (2.9,-1.45) {new formula\\ replaces the oldest};
+\draw[arr] (pop.north) |- (sel.west);
+\foreach \b in {m,c,s,o} \draw[arr] (sel.east) -- (\b.west);
+\foreach \b in {m,c,s,o} \draw[very thick, gray!70] (\b.east) -- ++(0.3,0) |- (8.0,0.05);
+\draw[arr] (8.0,2.3) -- (8.0,-1.45) -- (rep.east);
+\draw[arr] (rep.west) -| (pop.south);
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.32\textwidth}
+\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+biology & search \\
+\midrule
+animal & formula \\
+fitness & small error (loss) \\
+mutation & small random edit \\
+mating & crossover \\
+generation & repeat many times \\
+\bottomrule
+\end{tabular}
+\end{column}
+\end{columns}
+
+\vspace{0.6em}
+\centering
+\small
+idea borrowed from nature: \textbf{genetic algorithms} (J.~Holland, 1970s) copy evolution\\[4pt]
+\cbox{hl!12}{\text{random changes + keeping the good ones = a smart search}}
+\end{frame}
+% ------------------------------------------------------------
+\begin{frame}{Mutation: one small random change}
+\centering
+\begin{tikzpicture}[stree]
+\node[op] (p) at (0,0) {$+$}
+  child{node[op]{$\times$} child{node[leaf]{$x$}} child{node[leaf]{$y$}}}
+  child{node[leaf]{$1.2$}};
+\node at (0,-2.9) {\footnotesize parent: $xy + 1.2$};
+
+\node[op] at (3.4,0) {$+$}
+  child{node[op]{$\times$} child{node[leaf]{$x$}} child{node[leaf]{$y$}}}
+  child{node[leaf, new]{$0.9$}};
+\node at (3.4,-2.9) {\footnotesize $xy + \textcolor{hl}{0.9}$};
+\node[font=\scriptsize, accent] at (3.4,0.75) {change a constant};
+
+\node[op] at (6.8,0) {$+$}
+  child{node[op, new]{$-$} child{node[leaf]{$x$}} child{node[leaf]{$y$}}}
+  child{node[leaf]{$1.2$}};
+\node at (6.8,-2.9) {\footnotesize $(x \textcolor{hl}{-} y) + 1.2$};
+\node[font=\scriptsize, accent] at (6.8,0.75) {change an operator};
+
+\node[op] at (10.2,0) {$+$}
+  child{node[op]{$\times$} child{node[leaf]{$x$}} child{node[op, new]{$\cos$} child{node[leaf]{$y$}}}}
+  child{node[leaf]{$1.2$}};
+\node at (10.2,-2.9) {\footnotesize $x\textcolor{hl}{\cos}(y) + 1.2$};
+\node[font=\scriptsize, accent] at (10.2,0.75) {insert a node};
+
+\node[op] at (13.6,0) {$+$}
+  child{node[leaf, new]{$x$}}
+  child{node[leaf]{$1.2$}};
+\node at (13.6,-2.9) {\footnotesize $\textcolor{hl}{x} + 1.2$};
+\node[font=\scriptsize, accent] at (13.6,0.75) {delete a node};
+
+\draw[arr] (1.3,-0.6) -- (2.2,-0.6);
+\end{tikzpicture}
+
+\vspace{0.6em}
+\small
+also: swap a variable ($x \to y$), or grow a random new subtree\\[6pt]
+\cbox{accent!12}{\text{changing a number moves the curve; changing a symbol changes its \emph{shape}}}
+\end{frame}
+% ------------------------------------------------------------
+\begin{frame}{Crossover: two parents swap subtrees}
+\centering
+\begin{tikzpicture}[stree]
+% parent A
+\node[op] at (0,0) {$+$}
+  child{node[op, draw=accent, fill=accent!35]{$\times$} child{node[leaf, fill=accent!35]{$x$}} child{node[leaf, fill=accent!35]{$y$}}}
+  child{node[leaf]{$1.2$}};
+\node at (0,-2.9) {\footnotesize A: $\colorbox{accent!25}{$xy$} + 1.2$};
+% parent B
+\node[op] at (3.9,0) {$-$}
+  child{node[op, new]{$\cos$} child{node[leaf, new]{$x$}}}
+  child{node[op]{$\times$} child{node[leaf]{$2$}} child{node[leaf]{$y$}}};
+\node at (3.9,-2.9) {\footnotesize B: $\colorbox{hl!25}{$\cos x$} - 2y$};
+
+\draw[arr] (5.9,-0.9) -- node[above, font=\scriptsize, black]{swap} (7.6,-0.9);
+
+% child A'
+\node[op] at (9.5,0) {$+$}
+  child{node[op, new]{$\cos$} child{node[leaf, new]{$x$}}}
+  child{node[leaf]{$1.2$}};
+\node at (9.5,-2.9) {\footnotesize $\colorbox{hl!25}{$\cos x$} + 1.2$};
+% child B'
+\node[op] at (13.4,0) {$-$}
+  child{node[op, draw=accent, fill=accent!35]{$\times$} child{node[leaf, fill=accent!35]{$x$}} child{node[leaf, fill=accent!35]{$y$}}}
+  child{node[op]{$\times$} child{node[leaf]{$2$}} child{node[leaf]{$y$}}};
+\node at (13.4,-2.9) {\footnotesize $\colorbox{accent!25}{$xy$} - 2y$};
+\end{tikzpicture}
+
+\vspace{0.8em}
+\small
+\begin{columns}[T]
+\begin{column}{0.45\textwidth}
+\textbf{1.} pick two good parents\\[2pt]
+\textbf{2.} pick a random subtree in each\\[2pt]
+\textbf{3.} exchange them $\to$ two children
+\end{column}
+\begin{column}{0.45\textwidth}
+mutation: small steps\\[2pt]
+crossover: \textbf{combine} good pieces\\[2pt]
+\footnotesize (e.g. one parent found $\cos x$, the other $xy$)
+\end{column}
+\end{columns}
+\end{frame}
+% ------------------------------------------------------------
+\begin{frame}{Occam's razor}
+\begin{columns}[c]
+\begin{column}{0.46\textwidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=6.4cm, height=4.8cm, axis lines=middle, xmin=-3.3, xmax=3.3, ymin=0, ymax=7.5,
+  xtick=\empty, ytick=\empty, thick, clip=true,
+  legend style={font=\scriptsize, draw=none, fill=white, at={(0.5,1.02)}, anchor=south}, legend columns=1]
+\addplot[hl, very thick] coordinates {(-3.000,6.128) (-2.950,4.977) (-2.900,4.350) (-2.850,4.067) (-2.800,3.996) (-2.750,4.038) (-2.700,4.123) (-2.650,4.205) (-2.600,4.254) (-2.550,4.254) (-2.500,4.201) (-2.450,4.096) (-2.400,3.944) (-2.350,3.756) (-2.300,3.540) (-2.250,3.310) (-2.200,3.074) (-2.150,2.842) (-2.100,2.622) (-2.050,2.422) (-2.000,2.245) (-1.950,2.095) (-1.900,1.973) (-1.850,1.879) (-1.800,1.814) (-1.750,1.774) (-1.700,1.757) (-1.650,1.759) (-1.600,1.778) (-1.550,1.808) (-1.500,1.848) (-1.450,1.892) (-1.400,1.937) (-1.350,1.981) (-1.300,2.022) (-1.250,2.056) (-1.200,2.084) (-1.150,2.103) (-1.100,2.113) (-1.050,2.115) (-1.000,2.109) (-0.950,2.096) (-0.900,2.076) (-0.850,2.052) (-0.800,2.024) (-0.750,1.994) (-0.700,1.965) (-0.650,1.936) (-0.600,1.911) (-0.550,1.889) (-0.500,1.873) (-0.450,1.862) (-0.400,1.858) (-0.350,1.860) (-0.300,1.869) (-0.250,1.885) (-0.200,1.905) (-0.150,1.931) (-0.100,1.961) (-0.050,1.993) (0.000,2.027) (0.050,2.060) (0.100,2.093) (0.150,2.122) (0.200,2.148) (0.250,2.169) (0.300,2.184) (0.350,2.192) (0.400,2.193) (0.450,2.186) (0.500,2.173) (0.550,2.152) (0.600,2.125) (0.650,2.093) (0.700,2.056) (0.750,2.017) (0.800,1.976) (0.850,1.935) (0.900,1.897) (0.950,1.863) (1.000,1.833) (1.050,1.811) (1.100,1.797) (1.150,1.792) (1.200,1.797) (1.250,1.812) (1.300,1.837) (1.350,1.873) (1.400,1.916) (1.450,1.968) (1.500,2.025) (1.550,2.086) (1.600,2.149) (1.650,2.211) (1.700,2.269) (1.750,2.323) (1.800,2.369) (1.850,2.408) (1.900,2.437) (1.950,2.458) (2.000,2.471) (2.050,2.480) (2.100,2.488) (2.150,2.501) (2.200,2.526) (2.250,2.571) (2.300,2.645) (2.350,2.758) (2.400,2.921) (2.450,3.143) (2.500,3.430) (2.550,3.788) (2.600,4.216) (2.650,4.704) (2.700,5.235) (2.750,5.774) (2.800,6.271) (2.850,6.652) (2.900,6.814) (2.950,6.618) (3.000,5.880)};
+\addlegendentry{12 terms: loss $0.004$}
+\addplot[gr!70!black, very thick, domain=-3:3, samples=80] {x^2+2.5*cos(deg(x))-0.5};
+\addlegendentry{$x^2 + 2.5\cos x - 0.5$: loss $0.033$}
+\addplot[only marks, mark=*, mark size=1.4pt, black] coordinates {(-3.00,6.13) (-2.57,4.25) (-2.14,2.84) (-1.71,1.69) (-1.29,2.13) (-0.86,2.01) (-0.43,1.80) (0.00,2.17) (0.43,2.07) (0.86,1.96) (1.29,1.86) (1.71,2.25) (2.14,2.52) (2.57,3.96) (3.00,5.88)};
+\end{axis}
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.50\textwidth}
+\small
+\emph{``Among explanations that fit equally well, prefer the simplest.''}\\
+\footnotesize (William of Ockham, 14th century)\\[8pt]
+\small
+the long formula has a smaller loss: it also fits the \textbf{noise}\\[6pt]
+the short one is the real law:\\[2pt]
+\footnotesize
+\quad \textcolor{gr}{\ding{51}} works on new data\\[1pt]
+\quad \textcolor{gr}{\ding{51}} we can read and understand it\\[6pt]
+\end{column}
+\end{columns}
+
+\vspace{0.6em}
+\centering
+\cbox{accent!12}{\text{smallest loss is not the goal: small loss \emph{and} short formula}}
+\end{frame}
+% ------------------------------------------------------------
+\begin{frame}{Two goals: accurate and simple}
+\begin{columns}[T]
+\begin{column}{0.50\textwidth}
+\small
+\textbf{error} (loss) on the $N$ data points
+\[ L(f) = \frac{1}{N}\sum_{i=1}^{N} \big(y_i - f(x_i)\big)^2 \]
+
+\textbf{size}
+\[ C(f) = \text{number of nodes} \]
+\end{column}
+\begin{column}{0.46\textwidth}
+\small
+a big tree can fit \textbf{anything}, including the noise\\[6pt]
+\textcolor{gr}{\ding{51}} small $L$ \quad \textcolor{gr}{\ding{51}} small $C$\\[6pt]
+these two goals fight each other\\[10pt]
+\end{column}
+\end{columns}
+
+\vspace{0.8em}
+\centering
+\cbox{accent!12}{\text{so the answer is not one formula, but the best one \emph{for each size}}}
+\end{frame}
+% ------------------------------------------------------------
+\begin{frame}{The Pareto front}
+\begin{columns}[c]
+\begin{column}{0.52\textwidth}
+\centering
+\begin{tikzpicture}
+\begin{semilogyaxis}[width=7.0cm, height=5.4cm, xmin=0, xmax=16, ymin=0.004, ymax=100,
+  xlabel={complexity $C$}, ylabel={error (loss) $L$}, thick, ticklabel style={font=\footnotesize},
+  label style={font=\footnotesize}, xtick={1,3,5,6,8,10,12,15}]
+\addplot[const plot, gray!60, thick] coordinates {(1,33.6) (3,3.11) (5,3.05) (6,1.24) (8,0.245) (10,0.0100) (12,0.0098) (15,0.0096)};
+\addplot[only marks, mark=*, mark size=2pt, accent] coordinates {(1,33.6) (3,3.11) (5,3.05) (6,1.24) (8,0.245) (12,0.0098) (15,0.0096)};
+\addplot[only marks, mark=*, mark size=3pt, hl] coordinates {(10,0.0100)};
+\node[font=\scriptsize, anchor=west] at (axis cs:1.3,33.6) {$3.86$};
+\node[font=\scriptsize, anchor=south west] at (axis cs:3,3.3) {$x \cdot x$};
+\node[font=\scriptsize, anchor=south west] at (axis cs:6,1.3) {$\cos x + x \cdot x$};
+\node[font=\scriptsize, anchor=south west] at (axis cs:8,0.26) {$x\cdot x + 2.44 \cos x$};
+\node[font=\scriptsize, anchor=south, hl] at (axis cs:10,0.016) {$x\cdot x + 2.54\cos x - 0.5$};
+\end{semilogyaxis}
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.46\textwidth}
+\small
+each dot: the best formula of that size\\[2pt]
+\footnotesize (no formula is both shorter \emph{and} better)\\[8pt]
+
+\small
+\textbf{score}: how much the loss drops per extra node
+\[ \text{score}_i = -\frac{\ln L_i - \ln L_{i-1}}{C_i - C_{i-1}} \]
+
+\footnotesize
+choose the biggest jump, among formulas whose loss is close to the smallest ($L < 1.5\,L_{\min}$)\\[2pt]
+here: $C = 10$, \ score $= \ln(0.245/0.010)/2 = 1.6$
+\end{column}
+\end{columns}
+\end{frame}
+% ------------------------------------------------------------
+\begin{frame}{Choosing parents: a tournament}
+\begin{columns}[c]
+\begin{column}{0.48\textwidth}
+\small
+\textbf{goal}: good formulas should have more children, but weaker ones should still get a chance\\[8pt]
+\textbf{1.} pick a few formulas at random\\[2pt]
+\textbf{2.} rank them by error\\[2pt]
+\textbf{3.} the best usually wins; if not, the 2nd, \dots
+\[ P(k\text{-th best wins}) = p\,(1-p)^{k-1} \]
+
+\footnotesize
+a weak formula can win when the strong ones are not picked
+\end{column}
+\begin{column}{0.48\textwidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=6.2cm, height=4.6cm, ybar, bar width=7pt, ymin=0, ymax=0.55,
+  xlabel={$k$ (rank in the tournament)}, ylabel={$P$}, xtick={1,...,8}, thick,
+  ticklabel style={font=\footnotesize}, label style={font=\footnotesize},
+  title={\footnotesize example with $p = 0.5$}]
+\addplot[fill=accent!40, draw=accent] coordinates {(1,0.5) (2,0.25) (3,0.125) (4,0.0625) (5,0.03125) (6,0.015625) (7,0.0078) (8,0.0039)};
+\end{axis}
+\end{tikzpicture}
+\end{column}
+\end{columns}
+
+\vspace{0.6em}
+\centering
+\cbox{hl!12}{\text{only the best ever chosen $\Rightarrow$ all formulas become copies of one}}
+\end{frame}
+% ------------------------------------------------------------
+\begin{frame}{Getting stuck in a valley}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=11cm, height=5.0cm, axis lines=left, xmin=0, xmax=6.2, ymin=0, ymax=2.7,
+  xtick=\empty, ytick=\empty, xlabel={formulas (neighbours differ by one mutation)}, ylabel={error},
+  label style={font=\footnotesize}, thick, samples=200, clip=false]
+\addplot[black, very thick, domain=0:6.2] {2.2-1.0*exp(-(x-1.5)^2/0.35)-1.9*exp(-(x-4.6)^2/0.6)};
+\fill[hl] (axis cs:1.5,1.30) circle[radius=4pt];
+\fill[gr] (axis cs:4.6,0.40) circle[radius=4pt];
+\draw[-{Stealth}, thick, hl] (axis cs:1.2,1.62) -- (axis cs:1.42,1.38);
+\draw[-{Stealth}, thick, hl] (axis cs:1.8,1.62) -- (axis cs:1.58,1.38);
+\draw[-{Stealth}, very thick, dashed, accent] (axis cs:1.6,1.4) .. controls (axis cs:2.6,2.85) and (axis cs:3.6,2.85) .. (axis cs:4.5,0.5);
+\node[font=\footnotesize, hl, align=center] at (axis cs:1.5,0.7) {only downhill:\\ stuck here};
+\node[font=\footnotesize, gr!60!black] at (axis cs:4.6,0.1) {best formula};
+\node[font=\footnotesize, accent] at (axis cs:3.1,2.65) {accept a worse step to get over the hill};
+\end{axis}
+\end{tikzpicture}
+
+\vspace{0.6em}
+\small
+\begin{columns}[T]
+\begin{column}{0.30\textwidth}\centering
+\textbf{1.} better child: always keep
+\end{column}
+\begin{column}{0.30\textwidth}\centering
+\textbf{2.} worse child: keep \emph{sometimes}
+\end{column}
+\begin{column}{0.34\textwidth}\centering
+\textbf{3.} over time: keep worse ones less often
+\end{column}
+\end{columns}
+
+\vspace{0.6em}
+\footnotesize
+(called \emph{simulated annealing}: like metal that cools slowly)
+\end{frame}
+
+% ------------------------------------------------------------
+\begin{frame}{Polishing a formula}
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\centering
+\textbf{\usebeamercolor[fg]{structure}tune the numbers}\\[6pt]
+\small
+keep the tree, change only its constants to make the loss as small as possible\\[4pt]
+\footnotesize (the same job as \texttt{curve\_fit})\\[8pt]
+\small
+$1.15y + 0.86 \ \to\ 1.1395y + 0.721$
+\end{column}
+\begin{column}{0.48\textwidth}
+\centering
+\textbf{\usebeamercolor[fg]{structure}simplify}\\[6pt]
+\small
+algebra rules make trees smaller\\[6pt]
+\footnotesize
+$x \cdot 1 \to x$ \qquad $x + x \to 2x$ \qquad $2 + 3 \to 5$\\[8pt]
+\small
+same formula, fewer nodes
+\end{column}
+\end{columns}
+
+\vspace{1.5em}
+\centering
+\cbox{hl!12}{\text{evolution finds the \emph{shape}, tuning finds the \emph{numbers}}}
+\end{frame}
+% ------------------------------------------------------------
+\begin{frame}{Islands}
+\begin{columns}[c]
+\begin{column}{0.56\textwidth}
+\centering
+\includegraphics[width=\linewidth]{islands.png}\\[2pt]
+\tiny figure: M.~Cranmer, arXiv:2305.01582 (2023)
+\end{column}
+\begin{column}{0.42\textwidth}
+\small
+run several populations at once: the \textbf{islands}\\[8pt]
+\small
+each island evolves on its own, so they explore \textbf{different ideas}\\[8pt]
+now and then good formulas \textbf{migrate} to another island and mix with the locals\\[8pt]
+\footnotesize
+like animals on real islands: separated groups stay different, a few travellers spread good ideas
+\end{column}
+\end{columns}
+\end{frame}
+% ------------------------------------------------------------
+\begin{frame}{Symbolic regression tools}
+\centering
+\vspace*{-0.6em}
+\includegraphics[height=0.84\textheight]{sr_table.png}\\[1pt]
+\tiny table: M.~Cranmer, \emph{Interpretable Machine Learning for Science with PySR and SymbolicRegression.jl}, arXiv:2305.01582 (2023)
+\end{frame}
+
+% ------------------------------------------------------------
+\begin{frame}{Inside PySR: the numbers}
+\centering
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+idea & in PySR & default \\
+\midrule
+islands & \texttt{populations} & 31 \\
+formulas per island & \texttt{population\_size} & 27 \\
+largest formula & \texttt{maxsize} & 30 nodes \\
+tournament & \texttt{tournament\_selection\_n}, \texttt{\_p} & 15, \ 0.982 \\
+worse child kept with & $P = e^{-\Delta L/(\alpha T)}$ & $\alpha = 3.17$, \ $T: 1 \to 0$ \\
+chosen formula & biggest score, $L < 1.5\,L_{\min}$ & \texttt{"best"} \\
+tuning numbers & BFGS optimizer & on \\
+\bottomrule
+\end{tabular}
+
+\vspace{1.0em}
+\cbox{accent!12}{\text{every idea from today is one setting you can change}}
+\end{frame}
+
+% ------------------------------------------------------------
+\begin{frame}{Summary}
+\centering
+\begin{minipage}{0.62\textwidth}
+\large
+\textbf{1.} a law is a short formula that explains the data\\[14pt]
+\textbf{2.} formulas are trees that can evolve\\[14pt]
+\textbf{3.} the goal: small error \emph{and} short formula
+\end{minipage}
+
+\vspace{1.6em}
+\normalsize
+\cbox{accent!12}{\text{data} \ \to \ \text{evolving formulas} \ \to \ \text{a law}}
+\end{frame}
+
+\end{document}
