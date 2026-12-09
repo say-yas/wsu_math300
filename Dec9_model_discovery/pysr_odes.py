@@ -17,8 +17,6 @@ How to run
     pip install pysr
     python pysr_odes.py
 
-Each PySR search takes a few minutes. Every plot opens in a window;
-close it to let the script continue.
 """
 
 import numpy as np
