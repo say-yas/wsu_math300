@@ -231,3 +231,4 @@ Dec2_Symbolic_regression/outputs/
 Dec4_pysrII_model_selection/outputs/*
 Dec7_prsr_denoising/outputs/*
 Dec9_model_discovery/outputs/*
+Dec11_PySR_lossweights/outputs/*
